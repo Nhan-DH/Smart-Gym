@@ -1,0 +1,92 @@
+erDiagram
+    USERS ||--o| MEMBERS : "có hồ sơ"
+    USERS ||--o| TRAINERS : "có hồ sơ"
+    USERS ||--o{ NOTIFICATIONS : "nhận"
+    USERS ||--o{ AUDIT_LOGS : "thực hiện trong"
+
+    BRANCHES ||--o{ ROOMS : "chứa"
+    BRANCHES ||--o{ EQUIPMENT : "quản lý"
+    BRANCHES ||--o{ TRAINER_SHIFTS : "tổ chức"
+    BRANCHES ||--o{ SESSIONS : "tổ chức"
+    BRANCHES ||--o{ CAMERA_DEVICES : "vận hành"
+
+    MEMBERS ||--o{ SUBSCRIPTIONS : "sở hữu"
+    MEMBERSHIP_PLANS ||--o{ SUBSCRIPTIONS : "định nghĩa"
+    SUBSCRIPTIONS ||--o{ CREDIT_TRANSACTIONS : "ghi sổ"
+    SUBSCRIPTIONS ||--o{ PAYMENTS : "thanh toán qua"
+
+    MEMBERS ||--o{ MEMBER_AVAILABILITIES : "khai báo"
+    MEMBERS ||--o| MEMBER_PREFERENCES : "cấu hình"
+    MEMBERS ||--o{ SCHEDULING_REQUESTS : "gửi"
+    MEMBERS ||--o{ WAITING_LIST : "xếp hàng trong"
+    MEMBERS ||--o{ BIOMETRIC_CONSENTS : "cấp"
+    MEMBERS ||--o{ FACE_TEMPLATES : "đăng ký"
+    MEMBERS ||--o{ GYM_ATTENDANCES : "ghi nhận"
+
+    TRAINERS ||--o{ TRAINER_SPECIALIZATIONS : "có chứng chỉ"
+    TRAINERS ||--o{ TRAINER_SHIFTS : "làm việc theo"
+    TRAINERS ||--o{ TRAINER_LEAVES : "đăng ký"
+    TRAINERS ||--o{ SESSIONS : "hướng dẫn"
+    TRAINERS ||--o{ TRAINER_REVIEWS : "nhận"
+
+    ROOMS ||--o{ SESSIONS : "được phân bổ cho"
+    ROOMS ||--o{ RESOURCE_UNAVAILABILITY : "bị chặn bởi"
+    EQUIPMENT ||--o{ RESOURCE_RESERVATIONS : "được đặt trước cho"
+
+    OPTIMIZATION_RUNS ||--o{ OPTIMIZATION_RESULTS : "sinh ra"
+    OPTIMIZATION_RUNS ||--o{ SESSIONS : "đề xuất"
+    SCHEDULE_VERSIONS ||--o{ SESSIONS : "chụp phiên bản"
+
+    SESSIONS ||--o{ SESSION_PARTICIPANTS : "bao gồm"
+    MEMBERS ||--o{ SESSION_PARTICIPANTS : "tham gia"
+    SESSIONS ||--o{ BOOKING_HOLDS : "được giữ chỗ bởi"
+    SESSIONS ||--o{ RESOURCE_RESERVATIONS : "sử dụng"
+    SESSIONS ||--o{ SCHEDULE_CHANGES : "theo dõi"
+    SESSIONS ||--o{ SESSION_ATTENDANCES : "được điểm danh qua"
+
+    BIOMETRIC_CONSENTS ||--o{ FACE_TEMPLATES : "ủy quyền cho"
+    CAMERA_DEVICES ||--o{ RECOGNITION_EVENTS : "thu nhận"
+    GYM_ATTENDANCES ||--o{ ATTENDANCE_DISPUTES : "khiếu nại qua"
+    SESSION_ATTENDANCES ||--o{ ATTENDANCE_DISPUTES : "khiếu nại qua"
+
+    SESSIONS {
+        uuid id PK
+        uuid branch_id FK
+        uuid trainer_id FK
+        uuid room_id FK
+        string session_type
+        timestamptz start_time
+        timestamptz end_time
+        int capacity
+        string status
+        string source
+        uuid optimization_run_id FK
+        boolean is_locked
+        int version
+    }
+
+    OPTIMIZATION_RUNS {
+        uuid id PK
+        string algorithm
+        string job_status
+        string solver_result_status
+        int input_version
+        jsonb objective_weights
+        int execution_time_ms
+        float objective_value
+        float best_bound
+        int scheduled_requests
+        int unscheduled_requests
+        int hard_violations
+    }
+
+    FACE_TEMPLATES {
+        uuid id PK
+        uuid member_id FK
+        uuid consent_id FK
+        bytea encrypted_embedding
+        string model_version
+        float quality_score
+        string status
+        timestamptz expires_at
+    }

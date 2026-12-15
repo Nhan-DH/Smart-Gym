@@ -1,0 +1,33 @@
+sequenceDiagram
+    actor Member
+    participant UI as Giao diện Web (React)
+    participant API as NestJS Backend (hoặc MSW)
+    participant DB as PostgreSQL (Tx & Khóa)
+    actor Trainer
+    participant Worker as SYSTEM Worker Hết hạn Giữ chỗ
+
+    Member->>UI: Gửi yêu cầu đặt lịch / xếp lịch (kèm Idempotency-Key)
+    UI->>API: POST /api/v1/scheduling/requests hoặc /bookings
+    API->>DB: Kiểm tra khóa lũy đẳng & kiểm định gói tập (BR-M-01..08)
+    alt Gói tập hết hạn / bảo lưu / đình chỉ / thiếu buổi PT
+        API-->>UI: 422 Unprocessable Entity (mã lỗi có kiểu chuẩn)
+        UI-->>Member: Hiển thị thông báo lỗi tiếng Việt kèm hướng xử lý
+    else Đủ điều kiện
+        API->>DB: Khóa khe PT/phòng + kiểm tra HC-01..20 + giữ tạm buổi PT
+        alt Trùng lịch hoặc tranh chấp đồng thời thất bại (TC-01 / TC-14)
+            API-->>UI: 409 Conflict (SLOT_CONFLICT / CAPACITY_FULL)
+            UI-->>Member: Gợi ý khung giờ thay thế hoặc Tham gia Hàng chờ
+        else Tạo giữ chỗ thành công
+            API-->>UI: 201 Created (PROPOSED + holdExpiresAt + version)
+            API-->>Trainer: Thông báo buổi tập đang chờ xác nhận
+            par Xác nhận trước khi giữ chỗ hết hạn
+                Member->>UI: Xác nhận lịch tập (kèm version + Idempotency-Key)
+                UI->>API: POST /api/v1/bookings/{id}/confirm
+                Trainer->>API: POST /api/v1/bookings/{id}/confirm
+                API->>DB: Kiểm định lại giữ chỗ, version, buổi PT, HC-01..20 -> CONFIRMED + nhật ký kiểm toán
+                API-->>UI: 200 OK (CONFIRMED)
+            and Giữ chỗ hết hạn chưa được xác nhận (TC-39)
+                Worker->>DB: Chuyển PROPOSED -> EXPIRED, giải phóng buổi PT & tài nguyên giữ chỗ
+            end
+        end
+    end

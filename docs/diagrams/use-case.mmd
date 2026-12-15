@@ -1,0 +1,38 @@
+flowchart LR
+    Member(["MEMBER"])
+    Trainer(["TRAINER"])
+    Admin(["ADMIN"])
+    System(["SYSTEM Tác vụ tự động"])
+
+    subgraph AuthMem["Gói tập & Hồ sơ"]
+        UC_M1["MEM-01..03: Xác thực, Hồ sơ & Gói tập"]
+        UC_M2["MEM-05..07: Mục tiêu, Lịch rảnh & PT ưu tiên"]
+    end
+
+    subgraph Scheduling["Xếp lịch Thông minh & Đặt lịch"]
+        UC_S1["MEM-08..14: Đặt lịch tự động/thủ công, Xác nhận, Đổi lịch, Hủy, Hàng chờ"]
+        UC_P1["PT-02..16: Ca làm, Nghỉ phép, Xác nhận/Từ chối/Hoàn thành, Khối lượng"]
+        UC_A1["ADM-05..13: Phòng, Thiết bị, Quy tắc, Chạy tối ưu, Phê duyệt, Xung đột"]
+        UC_SYS1["SYS-01..07, SYS-14: Kiểm định, Ghép cặp, CP-SAT, Đổi lịch, Hàng chờ, Hết hạn giữ chỗ"]
+    end
+
+    subgraph Attendance["Nhận diện Khuôn mặt & Điểm danh"]
+        UC_F1["MEM-04, MEM-21: Đồng ý sinh trắc học, Đăng ký & Rút đồng ý"]
+        UC_F2["MEM-15..20: Check-in Khuôn mặt/QR, Check-out, Lịch sử, Khiếu nại"]
+        UC_A2["ADM-14..21: Camera, Bất thường, Khiếu nại, Sức chứa, Chính sách sinh trắc học, Kiểm toán"]
+        UC_SYS2["SYS-08..13, SYS-16..19: Xác thực khuôn mặt, Liveness, Quyền vào cổng, Điểm danh, KPI, Kiểm toán"]
+    end
+
+    Member --> UC_M1
+    Member --> UC_M2
+    Member --> UC_S1
+    Member --> UC_F1
+    Member --> UC_F2
+
+    Trainer --> UC_P1
+
+    Admin --> UC_A1
+    Admin --> UC_A2
+
+    System --> UC_SYS1
+    System --> UC_SYS2

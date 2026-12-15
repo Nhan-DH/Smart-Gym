@@ -1,0 +1,29 @@
+flowchart TD
+    Start["Hội viên tiếp cận Kiosk hoặc Quầy lễ tân"] --> Method{"Phương thức Điểm danh"}
+    Method -->|"Xác thực Khuôn mặt 1:1 (MVP)"| Claim["Nhập Mã hội viên / Quét QR + Kiểm tra Đồng ý Sinh trắc học đang hiệu lực"]
+    Method -->|"Dự phòng Mã QR / Thủ công có ủy quyền (TC-24)"| GateAuth
+
+    Claim --> ConsentCheck{"Đồng ý còn hiệu lực & Mẫu khuôn mặt hợp lệ?"}
+    ConsentCheck -->|"Không (Đã rút / Chưa đăng ký)"| FallbackPrompt["Chặn quét khuôn mặt -> Chuyển sang Mã QR hoặc Điểm danh thủ công (TC-29)"]
+    ConsentCheck -->|"Có"| Capture["Chụp từ Camera (Hành động chủ động; Dừng toàn bộ luồng khi thoát)"]
+    Capture --> Quality{"Phát hiện & Kiểm tra Chất lượng (Đơn khuôn mặt, Ánh sáng, Độ nét)"}
+    Quality -->|"0 khuôn mặt / >1 khuôn mặt / Kém chất lượng (TC-23)"| Retry["Hướng dẫn điều chỉnh & Thử lại"]
+    Quality -->|"Đạt"| Liveness{"Kiểm tra Thực thể sống (Chống giả mạo Liveness, TC-20)"}
+    Liveness -->|"FAIL"| RejectSpoof["Từ chối xác thực + Ghi sự kiện bảo mật + Leo thang cảnh báo"]
+    Liveness -->|"PASS"| Verify{"Độ tương đồng Cosine 1:1 so với Ngưỡng (0.55 / 0.75)"}
+
+    Verify -->|"< 0.55 (MISMATCH)"| RejectId["Từ chối xác thực (TC-19) -> Đề xuất Dự phòng / Kiểm tra thủ công"]
+    Verify -->|"0.55 - 0.75 (AMBIGUOUS)"| StepUp["Yêu cầu Xác thực bước hai (Mã PIN / Nhân viên kiểm tra, TC-28)"]
+    Verify -->|">= 0.75 (VERIFIED)"| GateAuth["Danh tính đã xác thực -> Chạy Cấp quyền Vào Phòng Gym độc lập"]
+
+    GateAuth --> AuthCheck{"Tài khoản ACTIVE, Gói tập hợp lệ, Đúng chi nhánh, Sức chứa < Tối đa, Trong giờ mở cửa?"}
+    AuthCheck -->|"Không đạt (Hết hạn / Đình chỉ / Đầy / Sai chi nhánh, TC-21)"| DenyEntry["Từ chối vào phòng gym + Ghi mã lý do (Danh tính != Quyền vào cửa)"]
+    AuthCheck -->|"Đạt"| Dedupe{"Quét lặp hay Đang có phiên vào mở? (TC-22 / TC-27)"}
+    Dedupe -->|"Quét lặp trong thời gian chống lặp"| Idempotent["Trả về lượt Check-in hiện có (Không tạo bản ghi trùng)"]
+    Dedupe -->|"Đang có phiên mở -> Check-out"| Checkout["Ghi dấu thời gian Check-out khỏi phòng gym"]
+    Dedupe -->|"Lượt vào mới"| GymIn["Ghi nhận Điểm danh Vào Phòng Gym (Gym Attendance)"]
+
+    GymIn --> SessionCheck{"Có buổi tập CONFIRMED trong cửa sổ điểm danh (-15m đến +15m)?"}
+    SessionCheck -->|"Không có buổi tập / Đến quá sớm (VD: 16:00 cho buổi PT 18:00)"| GymOnly["Chỉ ghi Điểm danh Phòng Gym — KHÔNG điểm danh buổi PT"]
+    SessionCheck -->|"Trong cửa sổ (-15m..+5m ĐÚNG GIỜ; +5m..+15m TRỄ)"| SessionIn["Ghi nhận Điểm danh Buổi Tập (PRESENT / LATE, TC-25)"]
+    SessionCheck -->|"> +15m"| ManualVerify["Gắn cờ chờ PT / Admin xác minh thủ công"]

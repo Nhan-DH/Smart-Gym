@@ -1,0 +1,22 @@
+flowchart TD
+    Start["Admin kích hoạt phiên Chạy Tối ưu hóa (ADM-09)"] --> Snapshot["NestJS tạo snapshot bất biến + inputVersion"]
+    Snapshot --> Enqueue["Trả về 202 Accepted (jobStatus = QUEUED)"]
+    Enqueue --> RunJob["BullMQ Worker đặt jobStatus = RUNNING & gọi Python Solver"]
+    RunJob --> CandGen["Sinh tập ứng viên khả thi (q, p, t, r) tuân thủ HC-01..20"]
+    CandGen --> Algo{"Thuật toán được chọn"}
+    Algo -->|"GREEDY"| Greedy["Chạy Greedy Baseline + Matching Score"]
+    Algo -->|"CP_SAT"| CPSAT["Chạy OR-Tools CP-SAT (Hàm mục tiêu phân tầng + Giới hạn thời gian)"]
+    Greedy --> ResultCheck{"Kiểm tra solverResultStatus"}
+    CPSAT --> ResultCheck
+
+    ResultCheck -->|"OPTIMAL hoặc FEASIBLE"| Explain["Đính kèm Matching Score, Phân rã Hàm mục tiêu & Mã lý do chưa xếp được"]
+    ResultCheck -->|"INFEASIBLE"| Infeas["Báo cáo Mô hình Vô nghiệm + Chẩn đoán Xung đột (Giữ nguyên Lịch hiện tại)"]
+    ResultCheck -->|"UNKNOWN (Quá giờ / Chưa có nghiệm)"| Unknown["Báo cáo UNKNOWN — Tuyệt đối không gắn nhãn INFEASIBLE (TC-09)"]
+    ResultCheck -->|"MODEL_INVALID"| Invalid["Ghi Cảnh báo Kỹ thuật & Đánh dấu Tác vụ FAILED"]
+
+    Explain --> Review["Admin thẩm định Đề xuất tại Trung tâm Điều khiển Tối ưu hóa (ADM-10)"]
+    Review --> Publish{"Admin phê duyệt & xuất bản?"}
+    Publish -->|"Không / Hủy bỏ"| KeepOld["Giữ nguyên phiên bản lịch đang hoạt động"]
+    Publish -->|"Có"| Revalidate["NestJS kiểm tra lại inputVersion, HC-01..20, buổi PT & buổi đã khóa (TC-17)"]
+    Revalidate -->|"Snapshot lỗi thời / Xung đột"| StaleErr["Trả về 409 STALE_SNAPSHOT — yêu cầu chạy lại"]
+    Revalidate -->|"Hợp lệ"| Commit["Xuất bản giao dịch: tạo giữ chỗ đặt lịch, thông báo Hội viên/PT, ghi Nhật ký Kiểm toán"]

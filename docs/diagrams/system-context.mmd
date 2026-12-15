@@ -1,0 +1,31 @@
+flowchart LR
+    Member["MEMBER (Hội viên)"]
+    Trainer["TRAINER (Huấn luyện viên)"]
+    Admin["ADMIN (Quản trị viên)"]
+    System["SYSTEM (Bộ lập lịch & Tác vụ nền tự động)"]
+    Kiosk["Kiosk Điểm danh Camera"]
+    EmailSMS["Nhà cung cấp Thông báo (Email / Push / SMS)"]
+    Payment["Cổng Thanh toán (Tích hợp tương lai)"]
+
+    subgraph SmartGym["Hệ thống Quản lý Phòng Gym Thông minh (Smart Gym)"]
+        WebApp["Ứng dụng Web React + Vite (Các cổng người dùng & UI Kiosk)"]
+        Backend["NestJS Modular Monolith (Backend Thẩm quyền Duy nhất)"]
+        Solver["Dịch vụ Tối ưu Lịch Python (Greedy + OR-Tools CP-SAT)"]
+        Vision["Dịch vụ Nhận diện Khuôn mặt Python (OpenCV + ArcFace/ONNX + Liveness)"]
+        ML["Dịch vụ ML Python (Phase 11: Mật độ / Vắng mặt / Gợi ý)"]
+        DB[("PostgreSQL + Redis")]
+    end
+
+    Member -->|"Quản lý hồ sơ, mục tiêu, đặt lịch, đồng ý, khiếu nại"| WebApp
+    Trainer -->|"Ca làm việc, nghỉ phép, xác nhận/hoàn thành buổi tập, khối lượng"| WebApp
+    Admin -->|"Tài nguyên, quy tắc, Trung tâm Tối ưu hóa, kiểm toán"| WebApp
+    Member -->|"Điểm danh vào/ra bằng Khuôn mặt 1:1 / Mã QR"| Kiosk
+    Kiosk -->|"HTTPS REST API"| Backend
+    WebApp -->|"REST API chuẩn (MSW ở Phase 1-8, NestJS từ Phase 9+)"| Backend
+    System -->|"Hết hạn giữ chỗ, hàng chờ, tác vụ tối ưu, KPI"| Backend
+    Backend -->|"Lưu trữ & khóa giao dịch"| DB
+    Backend -->|"Snapshot bất biến -> Đề xuất lịch"| Solver
+    Backend -->|"Khung hình + mẫu tham chiếu -> Độ tương đồng & Liveness"| Vision
+    Backend -->|"Tín hiệu mềm tham khảo"| ML
+    Backend -->|"Gửi thông báo"| EmailSMS
+    Backend -->|"Đối soát thanh toán lũy đẳng"| Payment

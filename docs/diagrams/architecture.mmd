@@ -1,0 +1,50 @@
+flowchart TB
+    subgraph ClientLayer["Tầng Client (Phase 1-8 Frontend-First)"]
+        ReactUI["React + Vite + TS Strict + Tailwind + shadcn/ui"]
+        Router["React Router (Member / Trainer / Admin / Kiosk)"]
+        Query["TanStack Query (Trạng thái Server)"]
+        Forms["React Hook Form + Zod (Kiểm định biểu mẫu)"]
+        ApiClient["Typed API Client (Sinh từ contracts/openapi.yaml)"]
+        MSW["Bộ chặn MSW (Chỉ dùng Dev/Test Phase 1-8)"]
+
+        ReactUI --> Router
+        ReactUI --> Query
+        ReactUI --> Forms
+        Query --> ApiClient
+        ApiClient -.->|"VITE_ENABLE_MSW=true"| MSW
+    end
+
+    subgraph NestJS["Backend Thẩm quyền Duy nhất — NestJS Modular Monolith (Phase 9+)"]
+        Gateway["REST Controllers + OpenAPI/Swagger + RBAC/Resource Guards"]
+        ModCore["Auth / Members / Memberships / Trainers / Resources"]
+        ModSched["Bookings / Scheduling / Waitlist / Rescheduling"]
+        ModAtt["Biometrics / Attendance / Disputes / Notifications / Audit"]
+        BullMQ["BullMQ Workers (Tác vụ Solver, Hết hạn giữ chỗ, Outbox, KPI)"]
+
+        Gateway --> ModCore
+        Gateway --> ModSched
+        Gateway --> ModAtt
+        ModSched --> BullMQ
+        ModAtt --> BullMQ
+    end
+
+    subgraph DataLayer["Tầng Dữ liệu & Hàng đợi (Phase 9+)"]
+        PG[("PostgreSQL + Prisma ORM (Exclusion Constraints, Transactions)")]
+        Redis[("Redis (BullMQ, Giới hạn tần suất, Bộ đệm Idempotency)")]
+    end
+
+    subgraph PythonAI["Các Dịch vụ Tính toán Python Không trạng thái Độc lập (Phase 10-11)"]
+        PySolver["Dịch vụ Tối ưu Xếp lịch (Greedy Baseline + OR-Tools CP-SAT)"]
+        PyVision["Dịch vụ Suy luận Sinh trắc học (OpenCV + ArcFace/ONNX + Liveness)"]
+        PyML["Dịch vụ Dự báo ML (Phase 11: Mật độ, Vắng mặt, Gợi ý)"]
+    end
+
+    ApiClient -->|"Phase 9+: VITE_ENABLE_MSW=false (HTTPS REST)"| Gateway
+    ModCore --> PG
+    ModSched --> PG
+    ModAtt --> PG
+    BullMQ --> Redis
+    BullMQ --> PG
+    BullMQ -->|"HTTP Snapshot Nội bộ"| PySolver
+    ModAtt -->|"HTTP Xác thực Nội bộ (1:1)"| PyVision
+    BullMQ -.->|"Tín hiệu mềm Phase 11"| PyML

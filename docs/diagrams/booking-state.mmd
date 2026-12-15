@@ -1,0 +1,29 @@
+stateDiagram-v2
+    [*] --> REQUESTED: Hội viên gửi yêu cầu
+
+    REQUESTED --> PROPOSED: Tìm thấy ứng viên khả thi hoặc đề xuất tối ưu
+    REQUESTED --> WAITLISTED: Không có khung giờ khả thi (kèm mã lý do)
+    REQUESTED --> CANCELLED: Hội viên rút yêu cầu
+
+    WAITLISTED --> PROPOSED: Có chỗ trống và đẩy hàng chờ tạo giữ chỗ tạm thời
+    WAITLISTED --> CANCELLED: Hội viên rời hàng chờ hoặc gói tập chấm dứt
+
+    PROPOSED --> CONFIRMED: Đủ xác nhận theo quy định và đạt kiểm tra cuối HC/buổi tập
+    PROPOSED --> EXPIRED: Hết thời hạn giữ chỗ (TTL) mà chưa xác nhận (SYS-14)
+    PROPOSED --> CANCELLED: Hội viên hoặc PT từ chối đề xuất (giải phóng giữ chỗ)
+
+    CONFIRMED --> CHECKED_IN: Điểm danh buổi tập hợp lệ trong cửa sổ cho phép
+    CONFIRMED --> CANCELLED: Hủy hợp lệ (áp dụng chính sách hoàn buổi một lần, BR-M-06/09)
+    CONFIRMED --> NO_SHOW: Quá thời gian ân hạn và xác nhận vắng mặt (TC-25/26)
+    CONFIRMED --> RESCHEDULE_PENDING: Tạo yêu cầu đổi lịch riêng (vẫn giữ chỗ cũ)
+
+    RESCHEDULE_PENDING --> CONFIRMED: Hoán đổi nguyên tử thành công hoặc đổi lịch bị từ chối/thất bại (TC-16)
+    RESCHEDULE_PENDING --> CANCELLED: Khung giờ cũ không còn an toàn/hợp lệ -> xử lý sự cố và hoàn buổi
+
+    CHECKED_IN --> IN_PROGRESS: PT bắt đầu buổi tập
+    IN_PROGRESS --> COMPLETED: PT xác nhận hoàn thành và trừ buổi một lần duy nhất (BR-M-05/09)
+
+    COMPLETED --> [*]
+    CANCELLED --> [*]
+    EXPIRED --> [*]
+    NO_SHOW --> [*]

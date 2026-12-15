@@ -1,0 +1,59 @@
+name: Smart Gym CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  frontend-quality-gate:
+    name: Frontend Quality Gate (Lint, Format, Typecheck, Unit, Build, E2E)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Format check
+        run: npm run format:check
+
+      - name: TypeScript strict typecheck
+        run: npm run typecheck
+
+      - name: Unit & component tests (Vitest)
+        run: npm run test
+
+      - name: Production build without MSW
+        env:
+          VITE_ENABLE_MSW: 'false'
+          VITE_API_BASE_URL: '/api/v1'
+        run: npm run build
+
+      - name: Build demo bundle for E2E (MSW enabled)
+        env:
+          VITE_ENABLE_MSW: 'true'
+          VITE_API_BASE_URL: '/api/v1'
+        run: npm run build
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      - name: Playwright E2E & axe-core accessibility tests
+        run: npm run test:e2e

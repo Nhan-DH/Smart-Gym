@@ -1,0 +1,37 @@
+sequenceDiagram
+    actor Member
+    participant UI as Giao diện Web (Màn hình Đăng ký)
+    participant Cam as Browser MediaDevices API
+    participant API as NestJS Backend (hoặc MSW)
+    participant Vision as Dịch vụ Sinh trắc học Python
+    participant DB as PostgreSQL (Mẫu đã mã hóa)
+
+    Member->>UI: Mở màn hình Đăng ký Sinh trắc học (MEM-04)
+    UI-->>Member: Hiển thị Thông báo Quyền riêng tư, Phiên bản Chính sách & Mục đích sử dụng
+    Member->>UI: Cấp Đồng ý Sinh trắc học tường minh
+    UI->>API: POST /api/v1/biometrics/consents
+    API->>DB: Lưu BiometricConsent (memberId, policyVersion, grantedAt)
+    API-->>UI: 201 Created (consentId, status=GRANTED)
+
+    Member->>UI: Bắt đầu xem trước Camera
+    UI->>Cam: getUserMedia({ video })
+    alt Từ chối quyền / Không có camera / Ngữ cảnh không an toàn
+        Cam-->>UI: Lỗi thiết bị Media
+        UI-->>Member: Hiển thị thông báo dự phòng (Khả dụng Điểm danh QR / Thủ công)
+    else Camera sẵn sàng
+        Member->>UI: Chụp khung hình đa góc độ
+        UI->>API: POST /api/v1/biometrics/enrollments (consentId, captureFrames)
+        API->>Vision: Phát hiện khuôn mặt + Kiểm tra chất lượng + Liveness + Căn chỉnh + Vector ArcFace
+        alt Thất bại Chất lượng / Nhiều khuôn mặt / Liveness
+            Vision-->>API: Từ chối kèm mã lý do reasonCode chuẩn hóa
+            API-->>UI: 422 Unprocessable Entity (hướng dẫn chụp lại)
+        else Cảnh báo Khuôn mặt Trùng lặp / Gần trùng
+            Vision-->>API: Cảnh báo độ tương đồng cao
+            API-->>UI: 409 Yêu cầu Xác minh Thủ công (Tuyệt đối không tự gộp hồ sơ)
+        else Đăng ký hợp lệ
+            Vision-->>API: Vector đặc trưng bảo vệ + qualityScore + modelVersion
+            API->>DB: Mã hóa & lưu FaceTemplate (Thu hồi mẫu cũ nếu đăng ký lại, xóa bỏ ảnh gốc)
+            API-->>UI: 201 Created (templateId, status=ACTIVE, modelVersion — KHÔNG trả về vector gốc)
+        end
+        UI->>Cam: Dừng toàn bộ MediaStreamTrack khi hoàn tất hoặc unmount
+    end

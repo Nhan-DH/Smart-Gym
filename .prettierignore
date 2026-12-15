@@ -1,0 +1,17 @@
+node_modules/
+dist/
+coverage/
+playwright-report/
+test-results/
+package-lock.json
+skills-lock.json
+public/mockServiceWorker.js
+src/shared/api/schema.generated.ts
+docs/
+tasks/
+prompts/
+contracts/
+.agents/
+*.md
+*.mmd
+*.docx

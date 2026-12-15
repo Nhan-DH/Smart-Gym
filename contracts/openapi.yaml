@@ -1,0 +1,4743 @@
+openapi: 3.0.3
+info:
+  title: Smart Gym Management System API
+  version: 1.0.0
+  description: >
+    Canonical REST API contract for Smart Gym Management System (Intelligent Multi-Constraint
+    Scheduling Optimization & Consent-Based 1:1 Face Recognition Attendance).
+    Used as the single source of truth for Phases 1-8 MSW mocks and Phase 9+ NestJS backend.
+    All date-time fields are ISO-8601 UTC; scheduled slots represent half-open intervals [startTime, endTime).
+    Biometric embeddings are NEVER returned by any endpoint.
+  license:
+    name: MIT
+    url: https://opensource.org/licenses/MIT
+servers:
+  - url: /api/v1
+    description: Canonical v1 API base path (intercepted by MSW in Phases 1-8, served by NestJS in Phase 9+)
+
+tags:
+  - name: Auth
+    description: Authentication, token refresh, logout, and current authenticated principal
+  - name: Members
+    description: Member profiles, fitness preferences, and weekly availability windows
+  - name: Trainers
+    description: Trainer profiles, specializations, work shifts, leave requests, and workload metrics
+  - name: Memberships
+    description: Membership plans, subscriptions, renewals, freezes, and PT credit balances
+  - name: Resources
+    description: Branches, rooms, reservable/shared equipment, and maintenance unavailability windows
+  - name: Scheduling
+    description: Intelligent scheduling requests, async optimization runs, proposals, publishing, and algorithm comparison
+  - name: Bookings
+    description: Manual bookings, temporary holds, confirmations, cancellations, atomic rescheduling, and completion
+  - name: Waitlist
+    description: Priority-ranked waiting list queue and temporary offer acceptance
+  - name: Biometrics
+    description: Explicit biometric consent lifecycle, face enrollment, and consent-based 1:1 verification
+  - name: Attendance
+    description: Separated gym entry check-in/check-out, training session attendance, and dispute resolution
+  - name: System
+    description: User notifications, operational dashboard KPIs, audit logs, and scheduling configuration
+
+paths:
+  # ==================== AUTH ====================
+  /auth/register:
+    post:
+      tags: [Auth]
+      summary: Register a new member account (MEM-01)
+      operationId: registerMember
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Member registered and authenticated
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /auth/login:
+    post:
+      tags: [Auth]
+      summary: Authenticate user and issue JWT tokens (MEM-01, PT-01)
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+
+  /auth/refresh:
+    post:
+      tags: [Auth]
+      summary: Rotate refresh token and obtain new access token
+      operationId: refreshToken
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refreshToken]
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Token refreshed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthTokenResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/logout:
+    post:
+      tags: [Auth]
+      summary: Revoke active refresh session
+      operationId: logout
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                refreshToken:
+                  type: string
+      responses:
+        '200':
+          description: Logged out
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SimpleSuccessResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Get current authenticated user context
+      operationId: getCurrentUser
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current authenticated user profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthUser'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  # ==================== MEMBERS ====================
+  /members:
+    get:
+      tags: [Members]
+      summary: List members (ADMIN or TRAINER assigned members) (ADM-01, PT-10)
+      operationId: listMembers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: accountStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/AccountStatus'
+        - name: membershipStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/MembershipStatus'
+        - name: assignedTrainerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Paginated members
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedMembersResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /members/{memberId}:
+    get:
+      tags: [Members]
+      summary: Get member details (MEM-02, ADM-01, PT-10)
+      operationId: getMember
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      responses:
+        '200':
+          description: Member detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Members]
+      summary: Update member profile or status (MEM-02, ADM-01)
+      operationId: updateMember
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberRequest'
+      responses:
+        '200':
+          description: Updated member profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /members/{memberId}/preferences:
+    get:
+      tags: [Members]
+      summary: Get member fitness goals and scheduling preferences (MEM-05, MEM-07)
+      operationId: getMemberPreferences
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      responses:
+        '200':
+          description: Member preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPreferences'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    put:
+      tags: [Members]
+      summary: Update member goals, preferred trainer, and substitution rules (MEM-05, MEM-07, HC-19, HC-20)
+      operationId: updateMemberPreferences
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMemberPreferencesRequest'
+      responses:
+        '200':
+          description: Updated member preferences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MemberPreferences'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /members/{memberId}/availabilities:
+    get:
+      tags: [Members]
+      summary: Get member weekly availability and preferred time windows (MEM-06, HC-04, SC-01)
+      operationId: getMemberAvailabilities
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      responses:
+        '200':
+          description: Member availability windows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memberId, windows]
+                properties:
+                  memberId:
+                    type: string
+                    format: uuid
+                  windows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AvailabilityWindow'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    put:
+      tags: [Members]
+      summary: Replace member weekly availability and preferred time windows (MEM-06)
+      operationId: replaceMemberAvailabilities
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/MemberIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [windows]
+              properties:
+                windows:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/AvailabilityWindowInput'
+      responses:
+        '200':
+          description: Saved availability windows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [memberId, windows]
+                properties:
+                  memberId:
+                    type: string
+                    format: uuid
+                  windows:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/AvailabilityWindow'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # ==================== TRAINERS ====================
+  /trainers:
+    get:
+      tags: [Trainers]
+      summary: List trainers with specializations and ratings (ADM-02, MEM-07)
+      operationId: listTrainers
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: specializationCode
+          in: query
+          schema:
+            type: string
+        - name: isActive
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated trainers
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTrainersResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Trainers]
+      summary: Create a trainer account and profile (ADMIN) (ADM-02)
+      operationId: createTrainer
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrainerRequest'
+      responses:
+        '201':
+          description: Trainer created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainerProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /trainers/{trainerId}:
+    get:
+      tags: [Trainers]
+      summary: Get trainer profile and certifications (PT-02, ADM-02)
+      operationId: getTrainer
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      responses:
+        '200':
+          description: Trainer profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainerProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Trainers]
+      summary: Update trainer profile, workload caps, or active flag (PT-02, ADM-02, BR-T-10)
+      operationId: updateTrainer
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateTrainerRequest'
+      responses:
+        '200':
+          description: Updated trainer profile
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainerProfile'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /trainers/{trainerId}/shifts:
+    get:
+      tags: [Trainers]
+      summary: List trainer working shifts and mid-shift breaks (PT-03, PT-04)
+      operationId: getTrainerShifts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      responses:
+        '200':
+          description: Trainer shifts
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trainerId, shifts]
+                properties:
+                  trainerId:
+                    type: string
+                    format: uuid
+                  shifts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainerShift'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    put:
+      tags: [Trainers]
+      summary: Update trainer shifts with impact check against confirmed sessions (PT-03, BR-T-09)
+      operationId: updateTrainerShifts
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [shifts]
+              properties:
+                shifts:
+                  type: array
+                  items:
+                    $ref: '#/components/schemas/TrainerShiftInput'
+      responses:
+        '200':
+          description: Updated shifts and any impacted sessions warning
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [trainerId, shifts, impactedSessionIds]
+                properties:
+                  trainerId:
+                    type: string
+                    format: uuid
+                  shifts:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainerShift'
+                  impactedSessionIds:
+                    type: array
+                    items:
+                      type: string
+                      format: uuid
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /trainers/{trainerId}/leaves:
+    get:
+      tags: [Trainers]
+      summary: List trainer leave requests and impacted session counts (PT-05, ADM-13)
+      operationId: listTrainerLeaves
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      responses:
+        '200':
+          description: Trainer leaves
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/TrainerLeave'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Trainers]
+      summary: Submit a trainer leave request with automatic session impact analysis (PT-05, BR-T-05)
+      operationId: createTrainerLeave
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTrainerLeaveRequest'
+      responses:
+        '201':
+          description: Leave request created with impacted session count
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainerLeave'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /trainers/{trainerId}/leaves/{leaveId}/decision:
+    post:
+      tags: [Trainers]
+      summary: Approve or reject trainer leave and optionally trigger dynamic rescheduling (ADM-13, TC-10)
+      operationId: decideTrainerLeave
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+        - name: leaveId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision, version]
+              properties:
+                decision:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                note:
+                  type: string
+                triggerDynamicReschedule:
+                  type: boolean
+                  default: true
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Leave decision applied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [leave]
+                properties:
+                  leave:
+                    $ref: '#/components/schemas/TrainerLeave'
+                  triggeredOptimizationRunId:
+                    type: string
+                    format: uuid
+                    nullable: true
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /trainers/{trainerId}/workload:
+    get:
+      tags: [Trainers]
+      summary: Get trainer weekly/daily hours, rest compliance, and utilization (PT-16, HC-11, HC-12)
+      operationId: getTrainerWorkload
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/TrainerIdPath'
+        - name: weekStart
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Trainer workload metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TrainerWorkload'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ==================== MEMBERSHIP PLANS & SUBSCRIPTIONS ====================
+  /membership-plans:
+    get:
+      tags: [Memberships]
+      summary: List membership plans (MEM-03, ADM-03)
+      operationId: listMembershipPlans
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: isActive
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Membership plans
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/MembershipPlan'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Memberships]
+      summary: Create a membership plan (ADMIN) (ADM-03)
+      operationId: createMembershipPlan
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateMembershipPlanRequest'
+      responses:
+        '201':
+          description: Membership plan created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPlan'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /membership-plans/{planId}:
+    get:
+      tags: [Memberships]
+      summary: Get membership plan detail
+      operationId: getMembershipPlan
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Membership plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPlan'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Memberships]
+      summary: Update membership plan without altering historical transactions (ADM-03, BR-M-10)
+      operationId: updateMembershipPlan
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: planId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateMembershipPlanRequest'
+      responses:
+        '200':
+          description: Updated plan
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPlan'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /subscriptions:
+    get:
+      tags: [Memberships]
+      summary: List member subscriptions and credit balances (MEM-03, ADM-04)
+      operationId: listSubscriptions
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: membershipStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/MembershipStatus'
+      responses:
+        '200':
+          description: Paginated subscriptions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSubscriptionsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Memberships]
+      summary: Purchase or assign a subscription (idempotent) (MEM-03, TC-32)
+      operationId: createSubscription
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSubscriptionRequest'
+      responses:
+        '201':
+          description: Subscription created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /subscriptions/{subscriptionId}/freeze:
+    post:
+      tags: [Memberships]
+      summary: Freeze an active subscription (checks future bookings) (BR-M-07)
+      operationId: freezeSubscription
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [freezeStart, freezeEnd, version]
+              properties:
+                freezeStart:
+                  type: string
+                  format: date-time
+                freezeEnd:
+                  type: string
+                  format: date-time
+                reason:
+                  type: string
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Subscription frozen
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /subscriptions/{subscriptionId}/renew:
+    post:
+      tags: [Memberships]
+      summary: Renew an active or expired subscription (idempotent) (MEM-03, TC-32)
+      operationId: renewSubscription
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: subscriptionId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                planId:
+                  type: string
+                  format: uuid
+                paymentMethod:
+                  type: string
+                  enum: [CARD, BANK_TRANSFER, CASH, DEMO_SIMULATED]
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Subscription renewed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Subscription'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # ==================== ROOMS & EQUIPMENT ====================
+  /rooms:
+    get:
+      tags: [Resources]
+      summary: List rooms and capacities (ADM-05, HC-08)
+      operationId: listRooms
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: resourceStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/ResourceStatus'
+      responses:
+        '200':
+          description: Rooms list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Room'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Resources]
+      summary: Create a gym room (ADMIN) (ADM-05)
+      operationId: createRoom
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateRoomRequest'
+      responses:
+        '201':
+          description: Room created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /rooms/{roomId}:
+    get:
+      tags: [Resources]
+      summary: Get room detail
+      operationId: getRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Room detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Resources]
+      summary: Update room capacity or status (checks future sessions on reduction/maintenance) (ADM-05, HC-14)
+      operationId: updateRoom
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: roomId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateRoomRequest'
+      responses:
+        '200':
+          description: Updated room
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Room'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /equipment:
+    get:
+      tags: [Resources]
+      summary: List reservable and shared gym equipment (ADM-06, HC-09)
+      operationId: listEquipment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: isReservable
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Equipment list
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Equipment'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Resources]
+      summary: Create an equipment item (ADMIN) (ADM-06)
+      operationId: createEquipment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEquipmentRequest'
+      responses:
+        '201':
+          description: Equipment created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Equipment'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /equipment/{equipmentId}:
+    get:
+      tags: [Resources]
+      summary: Get equipment detail
+      operationId: getEquipment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: equipmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Equipment detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Equipment'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Resources]
+      summary: Update equipment status, room, or quantity (ADM-06)
+      operationId: updateEquipment
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: equipmentId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateEquipmentRequest'
+      responses:
+        '200':
+          description: Updated equipment
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Equipment'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /resources/unavailability:
+    get:
+      tags: [Resources]
+      summary: List room/equipment maintenance and branch closure windows (HC-14, TC-12)
+      operationId: listResourceUnavailability
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Unavailability windows
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ResourceUnavailability'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Resources]
+      summary: Schedule room/equipment maintenance or branch closure (ADM-05, ADM-07, TC-12)
+      operationId: createResourceUnavailability
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateResourceUnavailabilityRequest'
+      responses:
+        '201':
+          description: Unavailability window created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResourceUnavailability'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # ==================== SCHEDULING REQUESTS & OPTIMIZATION ====================
+  /scheduling/requests:
+    get:
+      tags: [Scheduling]
+      summary: List member smart scheduling requests (MEM-08, ADM-09)
+      operationId: listSchedulingRequests
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: weekStart
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Paginated scheduling requests
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSchedulingRequestsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Scheduling]
+      summary: Submit an automatic scheduling request (idempotent) (MEM-08, UC-SCH-01)
+      operationId: createSchedulingRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateSchedulingRequest'
+      responses:
+        '201':
+          description: Scheduling request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulingRequest'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /scheduling/requests/{requestId}:
+    get:
+      tags: [Scheduling]
+      summary: Get scheduling request detail and unscheduled explanation (MEM-10, NFR-10)
+      operationId: getSchedulingRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Scheduling request detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulingRequest'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    delete:
+      tags: [Scheduling]
+      summary: Cancel a pending scheduling request
+      operationId: cancelSchedulingRequest
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: requestId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Scheduling request cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulingRequest'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /optimization/runs:
+    get:
+      tags: [Scheduling]
+      summary: List optimization runs and solver telemetry (ADM-09, ADM-18)
+      operationId: listOptimizationRuns
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: weekStart
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Paginated optimization runs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedOptimizationRunsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Scheduling]
+      summary: Queue an asynchronous scheduling optimization job (ADM-09, SYS-04, NFR-03)
+      operationId: startOptimizationRun
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartOptimizationRunRequest'
+      responses:
+        '202':
+          description: Optimization job queued for async solver execution
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptimizationRun'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+
+  /optimization/runs/{runId}:
+    get:
+      tags: [Scheduling]
+      summary: Poll optimization job status and solver result telemetry (TC-09)
+      operationId: getOptimizationRun
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Optimization run status and metrics
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptimizationRun'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /optimization/runs/{runId}/proposals:
+    get:
+      tags: [Scheduling]
+      summary: Retrieve proposed assignments, matching scores, and unscheduled reasons (ADM-10, NFR-10, TC-08)
+      operationId: getOptimizationProposals
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      responses:
+        '200':
+          description: Proposed schedule and unscheduled explanations
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OptimizationProposalsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /optimization/runs/{runId}/publish:
+    post:
+      tags: [Scheduling]
+      summary: Re-validate snapshot version and publish proposed schedule (ADM-10, TC-17)
+      operationId: publishOptimizationRun
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/RunIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedScheduleVersion]
+              properties:
+                expectedScheduleVersion:
+                  type: integer
+                  minimum: 1
+                selectedProposalIds:
+                  type: array
+                  items:
+                    type: string
+                    format: uuid
+                publishNotes:
+                  type: string
+      responses:
+        '200':
+          description: Schedule published and holds created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublishOptimizationResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /optimization/compare:
+    post:
+      tags: [Scheduling]
+      summary: Compare Greedy baseline vs. CP-SAT on identical snapshot and constraints (ADM-18, Ch. XX)
+      operationId: compareAlgorithms
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [branchId, weekStart, algorithms]
+              properties:
+                branchId:
+                  type: string
+                  format: uuid
+                weekStart:
+                  type: string
+                  format: date
+                algorithms:
+                  type: array
+                  minItems: 2
+                  items:
+                    $ref: '#/components/schemas/SolverAlgorithm'
+                timeLimitSeconds:
+                  type: integer
+                  minimum: 1
+                  maximum: 60
+                  default: 15
+      responses:
+        '200':
+          description: Side-by-side comparison metrics (labeled simulationMode when MSW active)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlgorithmComparisonResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  # ==================== BOOKINGS, HOLDS, RESCHEDULING & WAITLIST ====================
+  /bookings:
+    get:
+      tags: [Bookings]
+      summary: Query bookings / sessions by date window, branch, trainer, member, or status (MEM-10, PT-06, ADM-11)
+      operationId: listBookings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: trainerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: bookingStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/BookingStatus'
+        - name: sessionType
+          in: query
+          schema:
+            $ref: '#/components/schemas/SessionType'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated bookings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedBookingsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Bookings]
+      summary: Create a manual booking with hard-constraint & credit lock checks (MEM-09, TC-01..07, TC-13, TC-14)
+      operationId: createManualBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateBookingRequest'
+      responses:
+        '201':
+          description: Booking created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}:
+    get:
+      tags: [Bookings]
+      summary: Get booking detail, matching score breakdown, and hold status
+      operationId: getBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      responses:
+        '200':
+          description: Booking detail
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+    patch:
+      tags: [Bookings]
+      summary: Admin adjust booking time/room/trainer or toggle lock with conflict validation (ADM-11, TC-11, TC-38)
+      operationId: adjustBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdjustBookingRequest'
+      responses:
+        '200':
+          description: Booking adjusted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}/confirm:
+    post:
+      tags: [Bookings]
+      summary: Confirm a PROPOSED booking (member or trainer confirmation, hold check) (MEM-11, PT-07, TC-39)
+      operationId: confirmBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                  minimum: 1
+                note:
+                  type: string
+      responses:
+        '200':
+          description: Confirmation recorded (booking transitions to CONFIRMED when required parties confirm)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}/cancel:
+    post:
+      tags: [Bookings]
+      summary: Cancel or reject a booking with idempotent credit refund/penalty policy (MEM-11, MEM-13, PT-08, TC-15)
+      operationId: cancelBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason, version]
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                version:
+                  type: integer
+                  minimum: 1
+                waivePenalty:
+                  type: boolean
+                  description: ADMIN only override
+      responses:
+        '200':
+          description: Booking cancelled with credit outcome
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [booking, creditAction]
+                properties:
+                  booking:
+                    $ref: '#/components/schemas/Booking'
+                  creditAction:
+                    type: string
+                    enum: [RELEASED_HOLD, REFUNDED, PENALTY_FORFEITED, NO_CREDIT_IMPACT]
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}/reschedule:
+    post:
+      tags: [Bookings]
+      summary: Atomic safe reschedule preserving old booking until new slot validates (MEM-12, PT-09, TC-16)
+      operationId: rescheduleBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RescheduleBookingRequest'
+      responses:
+        '200':
+          description: Reschedule change created or atomically swapped
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RescheduleBookingResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /bookings/{bookingId}/complete:
+    post:
+      tags: [Bookings]
+      summary: Mark an IN_PROGRESS or CHECKED_IN session as COMPLETED and finalize credit deduction (PT-12, BR-M-05)
+      operationId: completeBooking
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                  minimum: 1
+                progressNotes:
+                  type: string
+      responses:
+        '200':
+          description: Session completed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /bookings/{bookingId}/no-show:
+    post:
+      tags: [Bookings]
+      summary: Report verified member or trainer no-show (PT-13, TC-26)
+      operationId: reportNoShow
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [absentParty, reason, version]
+              properties:
+                absentParty:
+                  type: string
+                  enum: [MEMBER, TRAINER]
+                reason:
+                  type: string
+                  minLength: 3
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: No-show recorded (member never penalized if TRAINER absent per TC-26)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /waitlist:
+    get:
+      tags: [Waitlist]
+      summary: List waiting list entries ordered by multi-factor priority score (MEM-14, SYS-07)
+      operationId: listWaitlist
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: queueStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/WaitlistQueueStatus'
+      responses:
+        '200':
+          description: Paginated waitlist entries
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedWaitlistResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Waitlist]
+      summary: Join waiting list for a full class or unscheduled PT window (MEM-14, TC-08)
+      operationId: joinWaitlist
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWaitlistRequest'
+      responses:
+        '201':
+          description: Added to waiting list
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistEntry'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /waitlist/{entryId}:
+    delete:
+      tags: [Waitlist]
+      summary: Leave waiting list and release any active hold offer
+      operationId: leaveWaitlist
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Waitlist entry cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WaitlistEntry'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /waitlist/{entryId}/accept:
+    post:
+      tags: [Waitlist]
+      summary: Accept a held waitlist offer before hold TTL expires (MEM-14, SYS-07, TC-39)
+      operationId: acceptWaitlistOffer
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: entryId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [version]
+              properties:
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Offer accepted and converted to CONFIRMED booking
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [waitlistEntry, booking]
+                properties:
+                  waitlistEntry:
+                    $ref: '#/components/schemas/WaitlistEntry'
+                  booking:
+                    $ref: '#/components/schemas/Booking'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  # ==================== BIOMETRICS & ATTENDANCE ====================
+  /biometrics/consents:
+    get:
+      tags: [Biometrics]
+      summary: Get current biometric consent status and history (MEM-04, MEM-21, ADM-21)
+      operationId: getBiometricConsents
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Biometric consent record
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiometricConsentRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Biometrics]
+      summary: Grant informed biometric consent for a specific policy version (UC-FACE-01)
+      operationId: grantBiometricConsent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [policyVersion, accepted]
+              properties:
+                policyVersion:
+                  type: string
+                  example: '2026.1'
+                accepted:
+                  type: boolean
+                  enum: [true]
+      responses:
+        '201':
+          description: Consent granted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiometricConsentRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /biometrics/consents/withdraw:
+    post:
+      tags: [Biometrics]
+      summary: Withdraw biometric consent and immediately revoke active face templates (MEM-21, TC-29)
+      operationId: withdrawBiometricConsent
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason:
+                  type: string
+      responses:
+        '200':
+          description: Consent withdrawn and templates revoked
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BiometricConsentRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /biometrics/enrollments:
+    get:
+      tags: [Biometrics]
+      summary: Get face enrollment metadata (NEVER exposes raw embeddings) (MEM-04, ADM-21)
+      operationId: listBiometricEnrollments
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Enrollment metadata records
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/FaceTemplateMetadata'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    post:
+      tags: [Biometrics]
+      summary: Enroll or re-enroll member face after consent & liveness checks (MEM-04, UC-FACE-01, TC-37)
+      operationId: createBiometricEnrollment
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaceEnrollmentRequest'
+      responses:
+        '201':
+          description: Face template activated (metadata only; embedding never returned)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaceTemplateMetadata'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+
+  /biometrics/verify:
+    post:
+      tags: [Biometrics]
+      summary: 1:1 Face identity verification + liveness check (does NOT grant gym entry alone) (SYS-08, SYS-09, TC-18..20, TC-23, TC-28)
+      operationId: verifyFaceOneToOne
+      security:
+        - bearerAuth: []
+        - kioskDeviceAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FaceVerifyRequest'
+      responses:
+        '200':
+          description: Identity verification & liveness inference result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FaceVerifyResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+        '429':
+          $ref: '#/components/responses/TooManyRequestsError'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailableError'
+
+  /attendance/gym/check-in:
+    post:
+      tags: [Attendance]
+      summary: Authorize gym entry and record Gym Attendance check-in (face 1:1, QR, or manual) (MEM-15, SYS-10, SYS-11, TC-21, TC-22)
+      operationId: gymCheckIn
+      security:
+        - bearerAuth: []
+        - kioskDeviceAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/GymCheckInRequest'
+      responses:
+        '200':
+          description: Gym entry authorization and check-in result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GymCheckInResponse'
+        '400':
+          $ref: '#/components/responses/BadRequestError'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /attendance/gym/check-out:
+    post:
+      tags: [Attendance]
+      summary: Record Gym Attendance check-out (handles open visits) (MEM-16, TC-27)
+      operationId: gymCheckOut
+      security:
+        - bearerAuth: []
+        - kioskDeviceAuth: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberCode, branchId]
+              properties:
+                memberCode:
+                  type: string
+                branchId:
+                  type: string
+                  format: uuid
+      responses:
+        '200':
+          description: Gym check-out recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GymAttendanceRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  /attendance/gym:
+    get:
+      tags: [Attendance]
+      summary: List gym check-in/check-out attendance history (MEM-17, ADM-15)
+      operationId: listGymAttendance
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: gymAttendanceStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/GymAttendanceStatus'
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated gym attendance records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedGymAttendanceResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /attendance/sessions:
+    get:
+      tags: [Attendance]
+      summary: List session attendance logs (distinct from gym entry) (MEM-17, PT-12, ADM-15)
+      operationId: listSessionAttendance
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: memberId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: trainerId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: sessionAttendanceStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/SessionAttendanceStatus'
+      responses:
+        '200':
+          description: Paginated session attendance records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedSessionAttendanceResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /attendance/sessions/{bookingId}/check-in:
+    post:
+      tags: [Attendance]
+      summary: Record session attendance within configured session window (-15m/+5m/+15m) (SYS-11, TC-25)
+      operationId: checkInSession
+      security:
+        - bearerAuth: []
+        - kioskDeviceAuth: []
+      parameters:
+        - $ref: '#/components/parameters/BookingIdPath'
+        - $ref: '#/components/parameters/IdempotencyKeyHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [memberId]
+              properties:
+                memberId:
+                  type: string
+                  format: uuid
+                gymAttendanceId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                recognitionEventId:
+                  type: string
+                  format: uuid
+                  nullable: true
+                method:
+                  type: string
+                  enum: [FACE_1TO1, QR_FALLBACK, TRAINER_MANUAL]
+      responses:
+        '200':
+          description: Session attendance recorded (PRESENT, LATE, or PENDING_VERIFICATION)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionAttendanceRecord'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /attendance/disputes:
+    get:
+      tags: [Attendance]
+      summary: List attendance disputes (MEM-20, ADM-16)
+      operationId: listAttendanceDisputes
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: disputeStatus
+          in: query
+          schema:
+            $ref: '#/components/schemas/DisputeStatus'
+      responses:
+        '200':
+          description: Paginated disputes
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDisputesResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+    post:
+      tags: [Attendance]
+      summary: Submit an attendance dispute (MEM-20)
+      operationId: createAttendanceDispute
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateAttendanceDisputeRequest'
+      responses:
+        '201':
+          description: Dispute opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceDispute'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+  /attendance/disputes/{disputeId}/resolve:
+    post:
+      tags: [Attendance]
+      summary: Resolve an attendance dispute with audit trail and optional credit refund (ADM-16)
+      operationId: resolveAttendanceDispute
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: disputeId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [resolution, resolutionNotes, version]
+              properties:
+                resolution:
+                  type: string
+                  enum: [APPROVE, REJECT]
+                resolutionNotes:
+                  type: string
+                  minLength: 5
+                refundCredit:
+                  type: boolean
+                  default: false
+                version:
+                  type: integer
+                  minimum: 1
+      responses:
+        '200':
+          description: Dispute resolved
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AttendanceDispute'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '409':
+          $ref: '#/components/responses/ConflictError'
+
+  # ==================== NOTIFICATIONS, DASHBOARD, AUDIT & SETTINGS ====================
+  /notifications:
+    get:
+      tags: [System]
+      summary: List user notifications (MEM-19, SYS-13)
+      operationId: listNotifications
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: unreadOnly
+          in: query
+          schema:
+            type: boolean
+      responses:
+        '200':
+          description: Paginated notifications
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /notifications/{notificationId}/read:
+    post:
+      tags: [System]
+      summary: Mark a notification as read
+      operationId: markNotificationRead
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: notificationId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        '200':
+          description: Notification marked read
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationItem'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '404':
+          $ref: '#/components/responses/NotFoundError'
+
+  /dashboard/summary:
+    get:
+      tags: [System]
+      summary: Get role-scoped KPI summary (Scheduling Success Rate, Trainer Utilization, Occupancy) (ADM-17, SYS-17)
+      operationId: getDashboardSummary
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: branchId
+          in: query
+          schema:
+            type: string
+            format: uuid
+        - name: weekStart
+          in: query
+          schema:
+            type: string
+            format: date
+      responses:
+        '200':
+          description: Role-tailored dashboard KPIs
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DashboardSummary'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+
+  /audit-logs:
+    get:
+      tags: [System]
+      summary: Query immutable system audit logs (ADMIN only, never contains embeddings) (ADM-19, NFR-06)
+      operationId: listAuditLogs
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/PageParam'
+        - $ref: '#/components/parameters/PageSizeParam'
+        - name: actorRole
+          in: query
+          schema:
+            type: string
+            enum: [MEMBER, TRAINER, ADMIN, SYSTEM]
+        - name: entityType
+          in: query
+          schema:
+            type: string
+        - name: action
+          in: query
+          schema:
+            type: string
+        - name: from
+          in: query
+          schema:
+            type: string
+            format: date-time
+        - name: to
+          in: query
+          schema:
+            type: string
+            format: date-time
+      responses:
+        '200':
+          description: Paginated audit log records
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedAuditLogsResponse'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+
+  /settings/scheduling:
+    get:
+      tags: [System]
+      summary: Get configurable scheduling soft weights, hold TTL, penalty windows, and thresholds (ADM-08, ADM-21)
+      operationId: getSchedulingSettings
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Current scheduling and biometric threshold configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulingSettings'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+    put:
+      tags: [System]
+      summary: Update configurable scheduling weights and operational thresholds (ADMIN) (ADM-08, ADM-21)
+      operationId: updateSchedulingSettings
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SchedulingSettings'
+      responses:
+        '200':
+          description: Updated scheduling settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SchedulingSettings'
+        '401':
+          $ref: '#/components/responses/UnauthorizedError'
+        '403':
+          $ref: '#/components/responses/ForbiddenError'
+        '422':
+          $ref: '#/components/responses/ValidationError'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    kioskDeviceAuth:
+      type: apiKey
+      in: header
+      name: X-Kiosk-Device-Key
+
+  parameters:
+    PageParam:
+      name: page
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        default: 1
+    PageSizeParam:
+      name: pageSize
+      in: query
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 20
+    MemberIdPath:
+      name: memberId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    TrainerIdPath:
+      name: trainerId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    BookingIdPath:
+      name: bookingId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    RunIdPath:
+      name: runId
+      in: path
+      required: true
+      schema:
+        type: string
+        format: uuid
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique UUIDv4 preventing duplicate financial, booking, or attendance side effects.
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+
+  responses:
+    BadRequestError:
+      description: Malformed request or missing required header
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    UnauthorizedError:
+      description: Missing or invalid authentication token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ForbiddenError:
+      description: Insufficient role or resource ownership permission
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    NotFoundError:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ConflictError:
+      description: Domain conflict, slot overlap, capacity full, hold expired, or version mismatch
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ValidationError:
+      description: Business rule or payload validation error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    TooManyRequestsError:
+      description: Rate limit exceeded
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+    ServiceUnavailableError:
+      description: Downstream computational service or camera temporarily unavailable
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorResponse'
+
+  schemas:
+    # ---------- SEPARATE CANONICAL STATUS ENUMS ----------
+    UserRole:
+      type: string
+      enum: [MEMBER, TRAINER, ADMIN]
+    AccountStatus:
+      type: string
+      enum: [ACTIVE, SUSPENDED, CLOSED]
+    MembershipStatus:
+      type: string
+      enum: [PENDING, ACTIVE, EXPIRED, FROZEN, SUSPENDED, TERMINATED]
+    SessionType:
+      type: string
+      enum: [FREE_TRAINING, PERSONAL_TRAINING, GROUP_TRAINING]
+    BookingStatus:
+      type: string
+      enum:
+        - REQUESTED
+        - PROPOSED
+        - WAITLISTED
+        - CONFIRMED
+        - CHECKED_IN
+        - IN_PROGRESS
+        - COMPLETED
+        - CANCELLED
+        - EXPIRED
+        - NO_SHOW
+        - RESCHEDULE_PENDING
+    SolverAlgorithm:
+      type: string
+      enum: [CP_SAT, GREEDY]
+    SolverJobStatus:
+      type: string
+      enum: [QUEUED, RUNNING, COMPLETED, FAILED, CANCELLED]
+    SolverResultStatus:
+      type: string
+      enum: [OPTIMAL, FEASIBLE, INFEASIBLE, UNKNOWN, MODEL_INVALID]
+    GymAttendanceStatus:
+      type: string
+      enum: [CHECKED_IN, CHECKED_OUT, OPEN_MISSING_CHECKOUT, DENIED]
+    SessionAttendanceStatus:
+      type: string
+      enum: [PRESENT, LATE, ABSENT, EXCUSED, PENDING_VERIFICATION]
+    RecognitionStatus:
+      type: string
+      enum:
+        - VERIFIED
+        - AMBIGUOUS
+        - MISMATCH
+        - NO_FACE
+        - MULTIPLE_FACES
+        - POOR_QUALITY
+        - SERVICE_UNAVAILABLE
+    LivenessStatus:
+      type: string
+      enum: [PASS, FAIL, INDETERMINATE, NOT_RUN]
+    ConsentStatus:
+      type: string
+      enum: [NOT_GRANTED, GRANTED, WITHDRAWN]
+    FaceTemplateStatus:
+      type: string
+      enum: [PENDING_ACTIVATION, ACTIVE, REVOKED, EXPIRED, DELETED]
+    ResourceStatus:
+      type: string
+      enum: [AVAILABLE, MAINTENANCE, OUT_OF_SERVICE, RETIRED]
+    LeaveStatus:
+      type: string
+      enum: [PENDING, APPROVED, REJECTED, CANCELLED]
+    WaitlistQueueStatus:
+      type: string
+      enum: [ACTIVE, OFFERED, ACCEPTED, EXPIRED, PAUSED_EXPIRED_PLAN, CANCELLED]
+    DisputeStatus:
+      type: string
+      enum: [OPEN, UNDER_REVIEW, RESOLVED_APPROVED, RESOLVED_REJECTED]
+
+    # ---------- COMMON ENVELOPES ----------
+    ErrorResponse:
+      type: object
+      required: [code, message, traceId]
+      properties:
+        code:
+          type: string
+          example: BOOKING_SLOT_CONFLICT
+        message:
+          type: string
+          example: Khung giờ đã có lịch tập khác.
+        details:
+          type: object
+          additionalProperties: true
+          nullable: true
+        fieldErrors:
+          type: array
+          items:
+            type: object
+            required: [field, code, message]
+            properties:
+              field:
+                type: string
+              code:
+                type: string
+              message:
+                type: string
+        traceId:
+          type: string
+
+    PaginationMeta:
+      type: object
+      required: [page, pageSize, total, totalPages]
+      properties:
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+
+    SimpleSuccessResponse:
+      type: object
+      required: [success]
+      properties:
+        success:
+          type: boolean
+
+    # ---------- AUTH SCHEMAS ----------
+    RegisterRequest:
+      type: object
+      required: [fullName, email, phone, password]
+      properties:
+        fullName:
+          type: string
+          minLength: 2
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        password:
+          type: string
+          minLength: 8
+        homeBranchId:
+          type: string
+          format: uuid
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+
+    AuthUser:
+      type: object
+      required: [id, email, fullName, role, accountStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        fullName:
+          type: string
+        role:
+          $ref: '#/components/schemas/UserRole'
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        memberId:
+          type: string
+          format: uuid
+          nullable: true
+        trainerId:
+          type: string
+          format: uuid
+          nullable: true
+        branchId:
+          type: string
+          format: uuid
+          nullable: true
+
+    AuthTokenResponse:
+      type: object
+      required: [accessToken, refreshToken, expiresInSeconds, user]
+      properties:
+        accessToken:
+          type: string
+        refreshToken:
+          type: string
+        expiresInSeconds:
+          type: integer
+        user:
+          $ref: '#/components/schemas/AuthUser'
+
+    # ---------- MEMBER SCHEMAS ----------
+    MemberProfile:
+      type: object
+      required: [id, userId, memberCode, fullName, email, phone, accountStatus, biometricConsentStatus]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        memberCode:
+          type: string
+          example: SG-M-0001
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        homeBranchId:
+          type: string
+          format: uuid
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+        activeMembershipStatus:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/MembershipStatus'
+        remainingPtCredits:
+          type: integer
+        biometricConsentStatus:
+          $ref: '#/components/schemas/ConsentStatus'
+        hasActiveFaceTemplate:
+          type: boolean
+        emergencyContact:
+          type: string
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    UpdateMemberRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        phone:
+          type: string
+        emergencyContact:
+          type: string
+        accountStatus:
+          $ref: '#/components/schemas/AccountStatus'
+
+    MemberPreferences:
+      type: object
+      required: [memberId, primaryGoalCode, allowTrainerSubstitution, allowNonPreferredTime, minRestHoursBetweenSessions]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        primaryGoalCode:
+          type: string
+          example: MUSCLE_GAIN
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        allowTrainerSubstitution:
+          type: boolean
+        allowNonPreferredTime:
+          type: boolean
+        minRestHoursBetweenSessions:
+          type: integer
+          minimum: 0
+          maximum: 72
+        preferredSessionDurationMin:
+          type: integer
+          enum: [45, 60, 90]
+
+    UpdateMemberPreferencesRequest:
+      type: object
+      required: [primaryGoalCode, allowTrainerSubstitution, allowNonPreferredTime, minRestHoursBetweenSessions]
+      properties:
+        primaryGoalCode:
+          type: string
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        allowTrainerSubstitution:
+          type: boolean
+        allowNonPreferredTime:
+          type: boolean
+        minRestHoursBetweenSessions:
+          type: integer
+          minimum: 0
+          maximum: 72
+        preferredSessionDurationMin:
+          type: integer
+          enum: [45, 60, 90]
+
+    AvailabilityWindowInput:
+      type: object
+      required: [dayOfWeek, startLocalTime, endLocalTime, isPreferred]
+      properties:
+        dayOfWeek:
+          type: integer
+          minimum: 0
+          maximum: 6
+        startLocalTime:
+          type: string
+          example: '17:00'
+        endLocalTime:
+          type: string
+          example: '21:00'
+        isPreferred:
+          type: boolean
+
+    AvailabilityWindow:
+      allOf:
+        - $ref: '#/components/schemas/AvailabilityWindowInput'
+        - type: object
+          required: [id]
+          properties:
+            id:
+              type: string
+              format: uuid
+
+    PaginatedMembersResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/MemberProfile'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # ---------- TRAINER SCHEMAS ----------
+    TrainerSpecialization:
+      type: object
+      required: [goalCode, proficiencyLevel, isVerified]
+      properties:
+        goalCode:
+          type: string
+        proficiencyLevel:
+          type: integer
+          minimum: 1
+          maximum: 5
+        certificationName:
+          type: string
+          nullable: true
+        certExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        isVerified:
+          type: boolean
+
+    TrainerProfile:
+      type: object
+      required: [id, userId, employeeCode, fullName, email, primaryBranchId, avgRating, maxDailyMinutes, maxWeeklyMinutes, minRestMinutes, maxConsecutiveSessions, isActive, specializations]
+      properties:
+        id:
+          type: string
+          format: uuid
+        userId:
+          type: string
+          format: uuid
+        employeeCode:
+          type: string
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        primaryBranchId:
+          type: string
+          format: uuid
+        yearsExperience:
+          type: integer
+        avgRating:
+          type: number
+          format: float
+        maxDailyMinutes:
+          type: integer
+        maxWeeklyMinutes:
+          type: integer
+        minRestMinutes:
+          type: integer
+        maxConsecutiveSessions:
+          type: integer
+        isActive:
+          type: boolean
+        specializations:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrainerSpecialization'
+
+    CreateTrainerRequest:
+      type: object
+      required: [fullName, email, phone, primaryBranchId, specializations]
+      properties:
+        fullName:
+          type: string
+        email:
+          type: string
+          format: email
+        phone:
+          type: string
+        primaryBranchId:
+          type: string
+          format: uuid
+        yearsExperience:
+          type: integer
+          default: 1
+        maxDailyMinutes:
+          type: integer
+          default: 480
+        maxWeeklyMinutes:
+          type: integer
+          default: 2400
+        minRestMinutes:
+          type: integer
+          default: 15
+        maxConsecutiveSessions:
+          type: integer
+          default: 3
+        specializations:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrainerSpecialization'
+
+    UpdateTrainerRequest:
+      type: object
+      properties:
+        fullName:
+          type: string
+        maxDailyMinutes:
+          type: integer
+        maxWeeklyMinutes:
+          type: integer
+        minRestMinutes:
+          type: integer
+        maxConsecutiveSessions:
+          type: integer
+        isActive:
+          type: boolean
+        specializations:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrainerSpecialization'
+
+    TrainerShiftInput:
+      type: object
+      required: [branchId, dayOfWeek, startLocalTime, endLocalTime, isBreak]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        dayOfWeek:
+          type: integer
+          minimum: 0
+          maximum: 6
+        startLocalTime:
+          type: string
+          example: '08:00'
+        endLocalTime:
+          type: string
+          example: '12:00'
+        isBreak:
+          type: boolean
+
+    TrainerShift:
+      allOf:
+        - $ref: '#/components/schemas/TrainerShiftInput'
+        - type: object
+          required: [id, version]
+          properties:
+            id:
+              type: string
+              format: uuid
+            version:
+              type: integer
+
+    CreateTrainerLeaveRequest:
+      type: object
+      required: [startTime, endTime, leaveType, reason]
+      properties:
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        leaveType:
+          type: string
+          enum: [SICK, ANNUAL, EMERGENCY, OTHER]
+        reason:
+          type: string
+          minLength: 3
+
+    TrainerLeave:
+      type: object
+      required: [id, trainerId, startTime, endTime, leaveType, reason, leaveStatus, impactedSessionCount, version, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        trainerId:
+          type: string
+          format: uuid
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        leaveType:
+          type: string
+          enum: [SICK, ANNUAL, EMERGENCY, OTHER]
+        reason:
+          type: string
+        leaveStatus:
+          $ref: '#/components/schemas/LeaveStatus'
+        impactedSessionCount:
+          type: integer
+        impactedSessionIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    TrainerWorkload:
+      type: object
+      required: [trainerId, weekStart, scheduledMinutes, availableMinutes, maxWeeklyMinutes, utilizationRate, dailyBreakdown]
+      properties:
+        trainerId:
+          type: string
+          format: uuid
+        weekStart:
+          type: string
+          format: date
+        scheduledMinutes:
+          type: integer
+        availableMinutes:
+          type: integer
+        maxWeeklyMinutes:
+          type: integer
+        utilizationRate:
+          type: number
+          format: float
+        idleMinutes:
+          type: integer
+        dailyBreakdown:
+          type: array
+          items:
+            type: object
+            required: [date, scheduledMinutes, maxDailyMinutes, consecutivePeak]
+            properties:
+              date:
+                type: string
+                format: date
+              scheduledMinutes:
+                type: integer
+              maxDailyMinutes:
+                type: integer
+              consecutivePeak:
+                type: integer
+
+    PaginatedTrainersResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TrainerProfile'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # ---------- MEMBERSHIP & SUBSCRIPTION SCHEMAS ----------
+    MembershipPlan:
+      type: object
+      required: [id, code, name, allowedSessionTypes, durationDays, includedPtCredits, priceVnd, maxFreezeDays, priorityTier, isActive]
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        allowedSessionTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionType'
+        durationDays:
+          type: integer
+        includedPtCredits:
+          type: integer
+        priceVnd:
+          type: integer
+        maxFreezeDays:
+          type: integer
+        priorityTier:
+          type: integer
+        isActive:
+          type: boolean
+
+    CreateMembershipPlanRequest:
+      type: object
+      required: [code, name, allowedSessionTypes, durationDays, includedPtCredits, priceVnd]
+      properties:
+        code:
+          type: string
+        name:
+          type: string
+        allowedSessionTypes:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionType'
+        durationDays:
+          type: integer
+          minimum: 1
+        includedPtCredits:
+          type: integer
+          minimum: 0
+        priceVnd:
+          type: integer
+          minimum: 0
+        maxFreezeDays:
+          type: integer
+          default: 14
+        priorityTier:
+          type: integer
+          default: 1
+
+    UpdateMembershipPlanRequest:
+      type: object
+      properties:
+        name:
+          type: string
+        priceVnd:
+          type: integer
+          minimum: 0
+        isActive:
+          type: boolean
+
+    Subscription:
+      type: object
+      required: [id, memberId, planId, planName, branchId, membershipStatus, startsAt, endsAt, totalCredits, usedCredits, heldCredits, availableCredits, priceSnapshotVnd, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        planName:
+          type: string
+        branchId:
+          type: string
+          format: uuid
+        membershipStatus:
+          $ref: '#/components/schemas/MembershipStatus'
+        startsAt:
+          type: string
+          format: date-time
+        endsAt:
+          type: string
+          format: date-time
+        totalCredits:
+          type: integer
+        usedCredits:
+          type: integer
+        heldCredits:
+          type: integer
+        availableCredits:
+          type: integer
+        priceSnapshotVnd:
+          type: integer
+        frozenFrom:
+          type: string
+          format: date-time
+          nullable: true
+        frozenUntil:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+
+    CreateSubscriptionRequest:
+      type: object
+      required: [memberId, planId, branchId]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        planId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        startsAt:
+          type: string
+          format: date-time
+        paymentMethod:
+          type: string
+          enum: [CARD, BANK_TRANSFER, CASH, DEMO_SIMULATED]
+
+    PaginatedSubscriptionsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Subscription'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # ---------- RESOURCE SCHEMAS ----------
+    Room:
+      type: object
+      required: [id, branchId, code, name, roomType, capacity, resourceStatus, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        roomType:
+          type: string
+          enum: [PT_ZONE, GROUP_STUDIO, CARDIO, FREE_WEIGHT, REHAB]
+        capacity:
+          type: integer
+          minimum: 1
+        resourceStatus:
+          $ref: '#/components/schemas/ResourceStatus'
+        version:
+          type: integer
+
+    CreateRoomRequest:
+      type: object
+      required: [branchId, code, name, roomType, capacity]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        code:
+          type: string
+        name:
+          type: string
+        roomType:
+          type: string
+          enum: [PT_ZONE, GROUP_STUDIO, CARDIO, FREE_WEIGHT, REHAB]
+        capacity:
+          type: integer
+          minimum: 1
+
+    UpdateRoomRequest:
+      type: object
+      required: [version]
+      properties:
+        name:
+          type: string
+        capacity:
+          type: integer
+          minimum: 1
+        resourceStatus:
+          $ref: '#/components/schemas/ResourceStatus'
+        version:
+          type: integer
+          minimum: 1
+
+    Equipment:
+      type: object
+      required: [id, branchId, code, name, category, quantity, isReservable, resourceStatus, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        code:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        quantity:
+          type: integer
+        isReservable:
+          type: boolean
+        resourceStatus:
+          $ref: '#/components/schemas/ResourceStatus'
+        version:
+          type: integer
+
+    CreateEquipmentRequest:
+      type: object
+      required: [branchId, code, name, category, quantity, isReservable]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        code:
+          type: string
+        name:
+          type: string
+        category:
+          type: string
+        quantity:
+          type: integer
+          minimum: 0
+        isReservable:
+          type: boolean
+
+    UpdateEquipmentRequest:
+      type: object
+      required: [version]
+      properties:
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        quantity:
+          type: integer
+          minimum: 0
+        resourceStatus:
+          $ref: '#/components/schemas/ResourceStatus'
+        version:
+          type: integer
+          minimum: 1
+
+    ResourceUnavailability:
+      type: object
+      required: [id, branchId, resourceType, resourceId, startTime, endTime, reason]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        resourceType:
+          type: string
+          enum: [ROOM, EQUIPMENT, BRANCH]
+        resourceId:
+          type: string
+          format: uuid
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+
+    CreateResourceUnavailabilityRequest:
+      type: object
+      required: [branchId, resourceType, resourceId, startTime, endTime, reason]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        resourceType:
+          type: string
+          enum: [ROOM, EQUIPMENT, BRANCH]
+        resourceId:
+          type: string
+          format: uuid
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        reason:
+          type: string
+
+    # ---------- SCHEDULING & OPTIMIZATION SCHEMAS ----------
+    CreateSchedulingRequest:
+      type: object
+      required: [memberId, branchId, sessionType, goalCode, sessionsPerWeek, durationMinutes, weekStart]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        goalCode:
+          type: string
+        sessionsPerWeek:
+          type: integer
+          minimum: 1
+          maximum: 7
+        durationMinutes:
+          type: integer
+          enum: [45, 60, 90]
+        weekStart:
+          type: string
+          format: date
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        allowTrainerSubstitution:
+          type: boolean
+          default: true
+        allowNonPreferredTime:
+          type: boolean
+          default: true
+        minRestHours:
+          type: integer
+          default: 24
+
+    SchedulingRequest:
+      type: object
+      required: [id, memberId, branchId, sessionType, goalCode, sessionsPerWeek, durationMinutes, weekStart, requestStatus, version, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        goalCode:
+          type: string
+        sessionsPerWeek:
+          type: integer
+        durationMinutes:
+          type: integer
+        weekStart:
+          type: string
+          format: date
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        allowTrainerSubstitution:
+          type: boolean
+        allowNonPreferredTime:
+          type: boolean
+        minRestHours:
+          type: integer
+        requestStatus:
+          type: string
+          enum: [SUBMITTED, QUEUED_FOR_SOLVER, PARTIALLY_SCHEDULED, FULLY_SCHEDULED, UNSCHEDULED, CANCELLED]
+        scheduledCount:
+          type: integer
+        unscheduledReasonCodes:
+          type: array
+          items:
+            type: string
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    PaginatedSchedulingRequestsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SchedulingRequest'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SoftConstraintWeights:
+      type: object
+      required: [sc01PreferredTime, sc02PreferredTrainer, sc03AdvancedSpecialization, sc04TrainerBalance, sc05TrainerIdleTime, sc06WeeklySpread, sc07PeakAvoidance, sc08MinimizeChanges]
+      properties:
+        sc01PreferredTime:
+          type: number
+          default: 25
+        sc02PreferredTrainer:
+          type: number
+          default: 20
+        sc03AdvancedSpecialization:
+          type: number
+          default: 20
+        sc04TrainerBalance:
+          type: number
+          default: 10
+        sc05TrainerIdleTime:
+          type: number
+          default: 5
+        sc06WeeklySpread:
+          type: number
+          default: 5
+        sc07PeakAvoidance:
+          type: number
+          default: 5
+        sc08MinimizeChanges:
+          type: number
+          default: 10
+
+    StartOptimizationRunRequest:
+      type: object
+      required: [branchId, weekStart, algorithm]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        weekStart:
+          type: string
+          format: date
+        algorithm:
+          $ref: '#/components/schemas/SolverAlgorithm'
+        timeLimitSeconds:
+          type: integer
+          minimum: 1
+          maximum: 60
+          default: 30
+        objectiveWeights:
+          $ref: '#/components/schemas/SoftConstraintWeights'
+
+    OptimizationRun:
+      type: object
+      required: [id, branchId, weekStart, algorithm, jobStatus, inputVersion, scheduledRequests, unscheduledRequests, hardViolations, simulationMode, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        weekStart:
+          type: string
+          format: date
+        algorithm:
+          $ref: '#/components/schemas/SolverAlgorithm'
+        jobStatus:
+          $ref: '#/components/schemas/SolverJobStatus'
+        solverResultStatus:
+          type: string
+          nullable: true
+          allOf:
+            - $ref: '#/components/schemas/SolverResultStatus'
+        inputVersion:
+          type: integer
+        executionTimeMs:
+          type: integer
+          nullable: true
+        objectiveValue:
+          type: number
+          nullable: true
+        bestBound:
+          type: number
+          nullable: true
+        optimalityGap:
+          type: number
+          nullable: true
+        totalRequests:
+          type: integer
+        scheduledRequests:
+          type: integer
+        unscheduledRequests:
+          type: integer
+        hardViolations:
+          type: integer
+        satisfactionScore:
+          type: number
+          nullable: true
+        simulationMode:
+          type: boolean
+          description: True when produced by MSW simulation; false when produced by real Python solver.
+        createdAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    PaginatedOptimizationRunsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptimizationRun'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    MatchingScoreBreakdown:
+      type: object
+      required: [totalScore, specializationScore, timeFitScore, preferredTrainerScore, ratingScore, availabilityScore]
+      properties:
+        totalScore:
+          type: number
+          minimum: 0
+          maximum: 100
+        specializationScore:
+          type: number
+        timeFitScore:
+          type: number
+        preferredTrainerScore:
+          type: number
+        ratingScore:
+          type: number
+        availabilityScore:
+          type: number
+
+    OptimizationProposalItem:
+      type: object
+      required: [id, schedulingRequestId, memberId, memberName, isScheduled, explanationVi]
+      properties:
+        id:
+          type: string
+          format: uuid
+        schedulingRequestId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        isScheduled:
+          type: boolean
+        trainerId:
+          type: string
+          format: uuid
+          nullable: true
+        trainerName:
+          type: string
+          nullable: true
+        roomId:
+          type: string
+          format: uuid
+          nullable: true
+        roomName:
+          type: string
+          nullable: true
+        startTime:
+          type: string
+          format: date-time
+          nullable: true
+        endTime:
+          type: string
+          format: date-time
+          nullable: true
+        matchingScore:
+          $ref: '#/components/schemas/MatchingScoreBreakdown'
+        unscheduledReasonCodes:
+          type: array
+          items:
+            type: string
+        explanationVi:
+          type: string
+
+    OptimizationProposalsResponse:
+      type: object
+      required: [run, scheduledItems, unscheduledItems]
+      properties:
+        run:
+          $ref: '#/components/schemas/OptimizationRun'
+        scheduledItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptimizationProposalItem'
+        unscheduledItems:
+          type: array
+          items:
+            $ref: '#/components/schemas/OptimizationProposalItem'
+
+    PublishOptimizationResponse:
+      type: object
+      required: [scheduleVersion, createdBookingCount, skippedCount, publishedAt]
+      properties:
+        scheduleVersion:
+          type: integer
+        createdBookingCount:
+          type: integer
+        skippedCount:
+          type: integer
+        publishedAt:
+          type: string
+          format: date-time
+
+    AlgorithmComparisonResponse:
+      type: object
+      required: [snapshotVersion, simulationMode, results]
+      properties:
+        snapshotVersion:
+          type: integer
+        simulationMode:
+          type: boolean
+        disclaimerVi:
+          type: string
+        results:
+          type: array
+          items:
+            type: object
+            required: [algorithm, solverResultStatus, schedulingSuccessRate, satisfactionScore, trainerUtilization, hardViolations, executionTimeMs]
+            properties:
+              algorithm:
+                $ref: '#/components/schemas/SolverAlgorithm'
+              solverResultStatus:
+                $ref: '#/components/schemas/SolverResultStatus'
+              schedulingSuccessRate:
+                type: number
+              satisfactionScore:
+                type: number
+              trainerUtilization:
+                type: number
+              workloadVariance:
+                type: number
+              hardViolations:
+                type: integer
+              executionTimeMs:
+                type: integer
+
+    # ---------- BOOKING & WAITLIST SCHEMAS ----------
+    Booking:
+      type: object
+      required: [id, branchId, roomId, roomName, sessionType, startTime, endTime, capacity, bookedCount, bookingStatus, isLocked, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        trainerId:
+          type: string
+          format: uuid
+          nullable: true
+        trainerName:
+          type: string
+          nullable: true
+        memberId:
+          type: string
+          format: uuid
+          nullable: true
+        memberName:
+          type: string
+          nullable: true
+        roomId:
+          type: string
+          format: uuid
+        roomName:
+          type: string
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        title:
+          type: string
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        capacity:
+          type: integer
+        bookedCount:
+          type: integer
+        bookingStatus:
+          $ref: '#/components/schemas/BookingStatus'
+        memberConfirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        trainerConfirmedAt:
+          type: string
+          format: date-time
+          nullable: true
+        holdExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        matchingScore:
+          $ref: '#/components/schemas/MatchingScoreBreakdown'
+        isLocked:
+          type: boolean
+        lockedReason:
+          type: string
+          nullable: true
+        version:
+          type: integer
+
+    CreateBookingRequest:
+      type: object
+      required: [branchId, memberId, sessionType, roomId, startTime, endTime]
+      properties:
+        branchId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        trainerId:
+          type: string
+          format: uuid
+          nullable: true
+        roomId:
+          type: string
+          format: uuid
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        equipmentIds:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    AdjustBookingRequest:
+      type: object
+      required: [version]
+      properties:
+        trainerId:
+          type: string
+          format: uuid
+          nullable: true
+        roomId:
+          type: string
+          format: uuid
+        startTime:
+          type: string
+          format: date-time
+        endTime:
+          type: string
+          format: date-time
+        isLocked:
+          type: boolean
+        lockedReason:
+          type: string
+        reason:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+
+    RescheduleBookingRequest:
+      type: object
+      required: [newStartTime, newEndTime, reason, version]
+      properties:
+        newStartTime:
+          type: string
+          format: date-time
+        newEndTime:
+          type: string
+          format: date-time
+        newTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        newRoomId:
+          type: string
+          format: uuid
+          nullable: true
+        reason:
+          type: string
+        version:
+          type: integer
+          minimum: 1
+
+    RescheduleBookingResponse:
+      type: object
+      required: [changeId, originalBooking, newBooking, changeStatus]
+      properties:
+        changeId:
+          type: string
+          format: uuid
+        originalBooking:
+          $ref: '#/components/schemas/Booking'
+        newBooking:
+          $ref: '#/components/schemas/Booking'
+        changeStatus:
+          type: string
+          enum: [PROPOSED, APPLIED]
+
+    PaginatedBookingsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Booking'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    WaitlistEntry:
+      type: object
+      required: [id, memberId, memberName, branchId, sessionType, priorityScore, queueStatus, version, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        branchId:
+          type: string
+          format: uuid
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        targetSessionId:
+          type: string
+          format: uuid
+          nullable: true
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        priorityScore:
+          type: number
+        scoreBreakdown:
+          type: object
+          properties:
+            waitingTimeFactor:
+              type: number
+            expiryUrgencyFactor:
+              type: number
+            fairnessDeficitFactor:
+              type: number
+            serviceTierFactor:
+              type: number
+        queueStatus:
+          $ref: '#/components/schemas/WaitlistQueueStatus'
+        offerHoldExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+
+    CreateWaitlistRequest:
+      type: object
+      required: [memberId, branchId, sessionType]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        branchId:
+          type: string
+          format: uuid
+        sessionType:
+          $ref: '#/components/schemas/SessionType'
+        targetSessionId:
+          type: string
+          format: uuid
+          nullable: true
+        preferredTrainerId:
+          type: string
+          format: uuid
+          nullable: true
+        desiredWindowStart:
+          type: string
+          format: date-time
+          nullable: true
+        desiredWindowEnd:
+          type: string
+          format: date-time
+          nullable: true
+
+    PaginatedWaitlistResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WaitlistEntry'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # ---------- BIOMETRICS & ATTENDANCE SCHEMAS (ZERO EMBEDDING EXPOSURE) ----------
+    BiometricConsentRecord:
+      type: object
+      required: [id, memberId, consentStatus, policyVersion, updatedAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        consentStatus:
+          $ref: '#/components/schemas/ConsentStatus'
+        policyVersion:
+          type: string
+        grantedAt:
+          type: string
+          format: date-time
+          nullable: true
+        withdrawnAt:
+          type: string
+          format: date-time
+          nullable: true
+        updatedAt:
+          type: string
+          format: date-time
+
+    FaceTemplateMetadata:
+      type: object
+      description: Metadata only. Biometric embeddings are encrypted at rest and NEVER returned by any API endpoint.
+      required: [id, memberId, consentId, modelVersion, qualityScore, templateStatus, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        consentId:
+          type: string
+          format: uuid
+        modelVersion:
+          type: string
+          example: arcface-r100-onnx-v1
+        qualityScore:
+          type: number
+          minimum: 0
+          maximum: 1
+        templateStatus:
+          $ref: '#/components/schemas/FaceTemplateStatus'
+        createdAt:
+          type: string
+          format: date-time
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    FaceEnrollmentRequest:
+      type: object
+      required: [memberId, consentId, captureFrames]
+      properties:
+        memberId:
+          type: string
+          format: uuid
+        consentId:
+          type: string
+          format: uuid
+        captureFrames:
+          type: array
+          minItems: 1
+          maxItems: 5
+          description: Transient base64 frames discarded immediately after inference.
+          items:
+            type: string
+
+    FaceVerifyRequest:
+      type: object
+      required: [memberCode, branchId, captureFrame]
+      properties:
+        memberCode:
+          type: string
+          example: SG-M-0001
+        branchId:
+          type: string
+          format: uuid
+        cameraDeviceId:
+          type: string
+          format: uuid
+          nullable: true
+        captureFrame:
+          type: string
+          description: Transient base64 frame discarded immediately after inference.
+
+    FaceVerifyResponse:
+      type: object
+      required: [recognitionEventId, recognitionStatus, livenessStatus, modelVersion, latencyMs, simulationMode]
+      properties:
+        recognitionEventId:
+          type: string
+          format: uuid
+        claimedMemberId:
+          type: string
+          format: uuid
+          nullable: true
+        memberName:
+          type: string
+          nullable: true
+        recognitionStatus:
+          $ref: '#/components/schemas/RecognitionStatus'
+        livenessStatus:
+          $ref: '#/components/schemas/LivenessStatus'
+        similarityScore:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        livenessScore:
+          type: number
+          minimum: 0
+          maximum: 1
+          nullable: true
+        requiresSecondaryVerification:
+          type: boolean
+        modelVersion:
+          type: string
+        latencyMs:
+          type: integer
+        simulationMode:
+          type: boolean
+        messageVi:
+          type: string
+
+    GymCheckInRequest:
+      type: object
+      required: [memberCode, branchId, method]
+      properties:
+        memberCode:
+          type: string
+        branchId:
+          type: string
+          format: uuid
+        method:
+          type: string
+          enum: [FACE_1TO1, QR_FALLBACK, MANUAL_STAFF]
+        recognitionEventId:
+          type: string
+          format: uuid
+          nullable: true
+
+    GymAttendanceRecord:
+      type: object
+      required: [id, memberId, memberCode, memberName, branchId, checkInMethod, gymAttendanceStatus, checkedInAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberCode:
+          type: string
+        memberName:
+          type: string
+        branchId:
+          type: string
+          format: uuid
+        checkInMethod:
+          type: string
+          enum: [FACE_1TO1, QR_FALLBACK, MANUAL_STAFF]
+        gymAttendanceStatus:
+          $ref: '#/components/schemas/GymAttendanceStatus'
+        denialReasonCode:
+          type: string
+          nullable: true
+        checkedInAt:
+          type: string
+          format: date-time
+        checkedOutAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    GymCheckInResponse:
+      type: object
+      required: [entryAuthorized, currentOccupancy, maxOccupancy, gymAttendance]
+      properties:
+        entryAuthorized:
+          type: boolean
+        denialReasonCode:
+          type: string
+          nullable: true
+        denialMessageVi:
+          type: string
+          nullable: true
+        currentOccupancy:
+          type: integer
+        maxOccupancy:
+          type: integer
+        gymAttendance:
+          $ref: '#/components/schemas/GymAttendanceRecord'
+        eligibleSessionForCheckIn:
+          $ref: '#/components/schemas/Booking'
+
+    PaginatedGymAttendanceResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/GymAttendanceRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SessionAttendanceRecord:
+      type: object
+      required: [id, bookingId, memberId, memberName, sessionAttendanceStatus, checkedInAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        bookingId:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        trainerName:
+          type: string
+          nullable: true
+        sessionStartTime:
+          type: string
+          format: date-time
+        sessionAttendanceStatus:
+          $ref: '#/components/schemas/SessionAttendanceStatus'
+        checkedInAt:
+          type: string
+          format: date-time
+        notes:
+          type: string
+          nullable: true
+
+    PaginatedSessionAttendanceResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionAttendanceRecord'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    CreateAttendanceDisputeRequest:
+      type: object
+      required: [disputeType, description]
+      properties:
+        gymAttendanceId:
+          type: string
+          format: uuid
+          nullable: true
+        sessionAttendanceId:
+          type: string
+          format: uuid
+          nullable: true
+        disputeType:
+          type: string
+          enum: [FALSE_REJECT, FALSE_MATCH, WRONG_NO_SHOW, PT_ABSENT, CREDIT_ERROR, OTHER]
+        description:
+          type: string
+          minLength: 10
+
+    AttendanceDispute:
+      type: object
+      required: [id, memberId, memberName, disputeType, description, disputeStatus, version, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        memberId:
+          type: string
+          format: uuid
+        memberName:
+          type: string
+        gymAttendanceId:
+          type: string
+          format: uuid
+          nullable: true
+        sessionAttendanceId:
+          type: string
+          format: uuid
+          nullable: true
+        disputeType:
+          type: string
+          enum: [FALSE_REJECT, FALSE_MATCH, WRONG_NO_SHOW, PT_ABSENT, CREDIT_ERROR, OTHER]
+        description:
+          type: string
+        disputeStatus:
+          $ref: '#/components/schemas/DisputeStatus'
+        resolutionNotes:
+          type: string
+          nullable: true
+        version:
+          type: integer
+        createdAt:
+          type: string
+          format: date-time
+        resolvedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    PaginatedDisputesResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AttendanceDispute'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    # ---------- SYSTEM, NOTIFICATIONS, DASHBOARD & AUDIT ----------
+    NotificationItem:
+      type: object
+      required: [id, eventType, title, body, isRead, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        eventType:
+          type: string
+        title:
+          type: string
+        body:
+          type: string
+        isRead:
+          type: boolean
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
+        createdAt:
+          type: string
+          format: date-time
+
+    PaginatedNotificationsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/NotificationItem'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    DashboardSummary:
+      type: object
+      required: [role, generatedAt, currentGymOccupancy, maxGymOccupancy, schedulingSuccessRate, trainerUtilizationRate, activeConflictsCount, pendingWaitlistCount]
+      properties:
+        role:
+          $ref: '#/components/schemas/UserRole'
+        generatedAt:
+          type: string
+          format: date-time
+        currentGymOccupancy:
+          type: integer
+        maxGymOccupancy:
+          type: integer
+        schedulingSuccessRate:
+          type: number
+        trainerUtilizationRate:
+          type: number
+        activeConflictsCount:
+          type: integer
+        pendingWaitlistCount:
+          type: integer
+        upcomingSessionsCount:
+          type: integer
+        remainingPtCredits:
+          type: integer
+          nullable: true
+        latestOptimizationRun:
+          $ref: '#/components/schemas/OptimizationRun'
+
+    AuditLogItem:
+      type: object
+      required: [id, actorRole, action, entityType, entityId, traceId, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        actorId:
+          type: string
+          format: uuid
+          nullable: true
+        actorRole:
+          type: string
+          enum: [MEMBER, TRAINER, ADMIN, SYSTEM]
+        action:
+          type: string
+        entityType:
+          type: string
+        entityId:
+          type: string
+        summaryVi:
+          type: string
+        traceId:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+
+    PaginatedAuditLogsResponse:
+      type: object
+      required: [items, pagination]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AuditLogItem'
+        pagination:
+          $ref: '#/components/schemas/PaginationMeta'
+
+    SchedulingSettings:
+      type: object
+      required: [softWeights, holdTtlMinutes, freeCancelHours, lateCancelHours, sessionCheckInEarlyMinutes, sessionOnTimeGraceMinutes, sessionLateMaxMinutes, faceLowThreshold, faceHighThreshold]
+      properties:
+        softWeights:
+          $ref: '#/components/schemas/SoftConstraintWeights'
+        holdTtlMinutes:
+          type: integer
+          default: 15
+        freeCancelHours:
+          type: integer
+          default: 24
+        lateCancelHours:
+          type: integer
+          default: 2
+        sessionCheckInEarlyMinutes:
+          type: integer
+          default: 15
+        sessionOnTimeGraceMinutes:
+          type: integer
+          default: 5
+        sessionLateMaxMinutes:
+          type: integer
+          default: 15
+        faceLowThreshold:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0.55
+        faceHighThreshold:
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0.75

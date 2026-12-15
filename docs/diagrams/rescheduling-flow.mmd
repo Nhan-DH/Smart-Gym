@@ -1,0 +1,16 @@
+flowchart TD
+    Trigger["Sự kiện gián đoạn: PT nghỉ phép/ốm, Hủy lịch, Bảo trì phòng, Hỏng thiết bị, Đổi giờ mở cửa"] --> Impact["Xác định các buổi tập bị ảnh hưởng & Thời gian còn lại trước giờ tập"]
+    Impact --> Window{"Chính sách Khung thời gian trước giờ tập"}
+    Window -->|"Đang diễn ra (In Progress)"| NoMove["Không đổi lịch — Chuyển xử lý sự cố"]
+    Window -->|"Dưới 2h (Đã khóa)"| LockCheck{"Vẫn an toàn & khả thi?"}
+    LockCheck -->|"Có"| KeepLocked["Bảo toàn buổi tập đã khóa (HC-15 / TC-11)"]
+    LockCheck -->|"Không (VD: PT vắng / Phòng không an toàn)"| Incident["Leo thang sang Quy trình Ngoại lệ + Hoàn buổi PT"]
+    Window -->|"2h-24h / 24h-48h / >48h"| LocalOpt["Tái tối ưu cục bộ trên phạm vi ảnh hưởng (tối thiểu Chi phí xáo trộn C)"]
+
+    LocalOpt --> Ladder["Thứ tự ưu tiên: Giữ nguyên -> Đổi phòng -> Đổi PT (nếu HC-20 cho phép) -> Giờ gần nhất -> Ngày kế tiếp"]
+    Ladder --> Found{"Tìm thấy phương án thay thế khả thi?"}
+    Found -->|"Có"| HoldNew["Giữ nguyên khe cũ + Tạo giữ chỗ tạm thời cho khe mới (Không giữ trùng 2 buổi PT)"]
+    HoldNew --> Consent{"Hội viên & PT đã đồng ý?"}
+    Consent -->|"Có"| AtomicSwap["Giao dịch đơn nguyên tử: Xác nhận khe mới, Giải phóng khe cũ, Ghi ScheduleChange"]
+    Consent -->|"Không / Hết hạn / Xung đột phiên bản"| Rollback["Giải phóng giữ chỗ mới & Giữ khe cũ nếu còn hợp lệ (TC-16)"]
+    Found -->|"Không"| Waitlist["Đề xuất Ưu tiên Hàng chờ + Hoàn buổi PT khi hủy"]

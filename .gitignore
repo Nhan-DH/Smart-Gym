@@ -1,0 +1,61 @@
+# Dependencies
+node_modules/
+.pnpm-store/
+.yarn/
+*.tsbuildinfo
+
+# Build outputs
+dist/
+build/
+out/
+.vite/
+coverage/
+playwright-report/
+test-results/
+blob-report/
+
+# Python (future AI / optimization services)
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Environment & secrets (never commit real credentials or biometric keys)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+*.p12
+
+# Local databases & runtime artifacts
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Biometric / camera temporary artifacts (must never be committed)
+tmp/biometrics/
+*.face.bin
+*.embedding
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json
+*.swp
+*.swo
+
